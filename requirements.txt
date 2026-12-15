@@ -1,0 +1,6 @@
+yt-dlp
+customtkinter
+certifi
+pycryptodomex
+mutagen
+brotli
