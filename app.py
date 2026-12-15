@@ -1,5 +1,6 @@
 """Baixador de vídeos (PoC): campo de URL -> lista qualidades -> baixa em Downloads."""
 import re
+import subprocess
 import sys
 import threading
 import urllib.request
@@ -120,6 +121,9 @@ def download(url: str, label: str, hook) -> Path:
     DOWNLOADS.mkdir(exist_ok=True)
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=True)
+        rd = info.get("requested_downloads") or []
+        if rd and rd[0].get("filepath"):
+            return Path(rd[0]["filepath"])
         return Path(ydl.prepare_filename(info))
 
 
@@ -129,7 +133,7 @@ def run_gui() -> None:
     ctk.set_appearance_mode("system")
     app = ctk.CTk()
     app.title("Baixador de vídeos")
-    app.geometry("560x330")
+    app.geometry("560x380")
     app.grid_columnconfigure(0, weight=1)
 
     url = ctk.CTkEntry(app, placeholder_text="Cole a URL do YouTube aqui")
@@ -152,6 +156,39 @@ def run_gui() -> None:
 
     status = ctk.CTkLabel(app, text=f"Os arquivos vão para {DOWNLOADS}", wraplength=520)
     status.grid(row=5, column=0, columnspan=2, padx=16, pady=4, sticky="w")
+
+    last = {"path": None}
+    done_row = ctk.CTkFrame(app, fg_color="transparent")
+    done_row.grid_columnconfigure((0, 1), weight=1)
+    open_btn = ctk.CTkButton(done_row, text="Abrir pasta do vídeo")
+    open_btn.grid(row=0, column=0, padx=(0, 6), sticky="ew")
+    again_btn = ctk.CTkButton(done_row, text="Baixar outro vídeo")
+    again_btn.grid(row=0, column=1, padx=(6, 0), sticky="ew")
+
+    def open_folder():
+        p = last["path"]
+        if p is None:
+            return
+        if IS_WIN:
+            subprocess.Popen(["explorer", f"/select,{p}"])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", str(p)])
+        else:
+            subprocess.Popen(["xdg-open", str(p.parent)])
+
+    def another():
+        done_row.grid_remove()
+        url.delete(0, "end")
+        title.configure(text="")
+        quality.configure(values=["—"], state="disabled")
+        quality.set("—")
+        dl.configure(state="disabled")
+        bar.set(0)
+        status.configure(text=f"Os arquivos vão para {DOWNLOADS}")
+        url.focus_set()
+
+    open_btn.configure(command=open_folder)
+    again_btn.configure(command=another)
 
     def ui(fn):
         app.after(0, fn)
@@ -192,6 +229,7 @@ def run_gui() -> None:
     def do_download():
         u, q = url.get().strip(), quality.get()
         dl.configure(state="disabled")
+        done_row.grid_remove()
         bar.set(0)
 
         def hook(d):
@@ -209,7 +247,8 @@ def run_gui() -> None:
             except Exception as e:  # noqa: BLE001
                 ui(lambda: status.configure(text=f"Erro: {str(e)[:200]}"))
             else:
-                ui(lambda: (bar.set(1), status.configure(text=f"Pronto: {path.name}")))
+                last["path"] = path
+                ui(lambda: (bar.set(1), status.configure(text=f"Pronto: {path.name}"), done_row.grid(row=6, column=0, columnspan=2, padx=16, pady=8, sticky="ew")))
             finally:
                 ui(lambda: dl.configure(state="normal"))
 
